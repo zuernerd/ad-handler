@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=45", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ad-handler"
+version = "0.1.0"
+description = "Dismiss interstitial and rewarded video ads on Android via uiautomator2"
+readme = "README.md"
+license = {text = "MIT"}
+authors = [
+    {name = "Dominik Zürner", email = "zuernerd@proton.me"}
+]
+requires-python = ">=3.8"
+dependencies = [
+    "uiautomator2>=3.0",
+]
+
+[project.urls]
+Repository = "https://github.com/zuernerd/ad-handler"
+Issues = "https://github.com/zuernerd/ad-handler/issues"
+
+[tool.setuptools.packages]
+find = {}
