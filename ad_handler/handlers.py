@@ -343,26 +343,52 @@ class UnityHandler(AdHandler):
     def dismiss(self, d, manager):
         log.info("Type 5 ad (Unity)")
 
-        # Wait for Skip button
-        for _ in range(35):
-            skip = d(text="Skip", className="android.widget.Button")
-            if skip.exists:
+        skip = d(text="Skip", className="android.widget.Button")
+        # Newer variant: no "Skip" text button — endcard shows a top-left
+        # close button identified by content-desc="Close" instead.
+        close_desc = d(description="Close", className="android.widget.Button")
+
+        # Wait for whichever dismiss control appears first.
+        for _ in range(40):
+            if skip.exists(timeout=0.5):
                 sleep(random.uniform(0.5, 1.0))
                 skip.click()
                 log.info("Tapped Skip")
                 break
-            sleep(1)
+            if close_desc.exists(timeout=0.5):
+                sleep(random.uniform(0.5, 1.0))
+                close_desc.click()
+                log.info("Tapped Close (content-desc)")
+                sleep(2)
+                if manager.app_visible(d):
+                    return "dismissed"
+                break
+            sleep(0.5)
         else:
-            log.warning("Skip never appeared")
+            log.warning("No Skip/Close appeared")
             return "timeout"
 
-        # Handle endcard Close button
+        # Handle endcard Close button (text or content-desc variants)
         sleep(random.uniform(2, 4))
-        close_btn = d(text="Close", className="android.widget.Button")
-        if wait_for(close_btn, timeout=15):
-            sleep(random.uniform(0.5, 1.0))
-            close_btn.click()
-            log.info("Tapped endcard Close")
+        for _ in range(15):
+            if manager.app_visible(d):
+                break
+            close_btn = d(text="Close", className="android.widget.Button")
+            if close_btn.exists(timeout=0.5):
+                sleep(random.uniform(0.5, 1.0))
+                close_btn.click()
+                log.info("Tapped endcard Close")
+                sleep(2)
+                break
+            if close_desc.exists(timeout=0.5):
+                sleep(random.uniform(0.5, 1.0))
+                close_desc.click()
+                log.info("Tapped endcard Close (content-desc)")
+                sleep(2)
+                break
+            sleep(1)
+
+        _escape_external_app(d, manager.package)
         return "dismissed"
 
 
