@@ -2,7 +2,7 @@
 
 Dismisses interstitial and rewarded video ads on Android apps via [uiautomator2](https://github.com/openatom/uiautomator2). Identifies the ad network from a single XML dump and runs the appropriate dismiss flow — no sequential polling.
 
-**Important:** Much of this code is AI-generated and may not work out of the box. I never intended a 100% success rate as it would be easily flagged by ad networks. Also ads are constantly changing, so this is more of a framework for building your own handlers than a plug-and-play solution.
+**Important:** Much of this code is AI-generated and may not work out of the box. I never intended a 100% success rate as it would be easily flagged by ad networks anyways. Also ads are constantly changing, so this is more of a framework for building your own handlers than a plug-and-play solution.
 
 ## Install
 
@@ -79,6 +79,7 @@ pos = find_close_button(d)  # (x, y) of top-right X button, or None
 ```
 
 ## GAID reset
+Resets to a new random GAID by navigating through Android's settings. Only works on Android 12+ and may not work on all devices due to manufacturer customizations.
 
 ```python
 from ad_handler import reset_ad_id
