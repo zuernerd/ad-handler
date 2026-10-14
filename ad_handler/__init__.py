@@ -33,10 +33,12 @@ from .handlers import (
     AppLovinHandler,
     # Utilities
     sleep,
+    wait_for,
     jclick,
     tap_element_center,
     find_close_button,
     find_close_button_in_xml,
+    force_close_ad,
 )
 
 __version__ = "0.1.0"
@@ -55,8 +57,10 @@ __all__ = [
     "NativeVideoHandler",
     "AppLovinHandler",
     "sleep",
+    "wait_for",
     "jclick",
     "tap_element_center",
     "find_close_button",
     "find_close_button_in_xml",
+    "force_close_ad",
 ]
