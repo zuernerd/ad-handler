@@ -14,7 +14,7 @@ import time
 
 log = logging.getLogger(__name__)
 
-DISMISS_TIMEOUT = 65
+DISMISS_TIMEOUT = 90
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -59,13 +59,13 @@ _ATTR_RE = re.compile(r'(\w[\w-]*)="([^"]*)"')
 # SuperSonic, Digital Turbine, Moloco, InMobi, AppLovin, etc.
 CLOSE_ID_PATTERNS = re.compile(
     r"(?:"
-    r"mbridge_iv_close|m-playable-close|m-playable-skip|m-playable-skip-page|"
+    r"mbridge_iv_close|m-playable-close|m-playable-skip|"
     r"ia_clickable_close_button|skip_container|"
     r"ecCloseBtn|android-store-view-close|"
     r"skipButton|next-button|last-chance-endcard-next-button|close-or-skip-button|"
     r"base-corner-top-right|close_button|close-button|btn_close|btn_skip|"
     r"ad_close|iv_close|closeBtn"
-    r")",
+    r")(?![\w-])",
     re.IGNORECASE,
 )
 
@@ -77,7 +77,16 @@ CLOSE_TEXT_PATTERNS = re.compile(
 
 # Indicators that a video is actively playing / counting down
 VIDEO_ACTIVE_PATTERNS = re.compile(
-    r"(?:android\.widget\.VideoView|videoProgressBar|video_progress_bar|playlistContainer)",
+    r"(?:android\.widget\.VideoView|videoProgressBar|video_progress_bar|playlistContainer|"
+    r"mbridge_tv_count|left to be rewarded|\b\d+\s*s(?:ec(?:ond)?s?)?\s+(?:left|remaining)\b|"
+    r"reward(?:ed)?\s+in\s+\d+)",
+    re.IGNORECASE,
+)
+
+# Corner elements that are privacy/info/mute/timer controls, NOT close buttons
+IGNORE_CORNER_PATTERNS = re.compile(
+    r"(?:coppa|privacy|私隐|隐私|adchoice|feedback|report|"
+    r"mbridge_sound_switch|mbridge_tv_count|left to be rewarded)",
     re.IGNORECASE,
 )
 
@@ -103,28 +112,39 @@ def _center(bounds):
     return (l + r) // 2, (t + b) // 2
 
 
-def find_known_button_in_xml(xml):
+def _is_excluded_point(pos, excluded_points, radius=25):
+    px, py = pos
+    return any(abs(px - ex) <= radius and abs(py - ey) <= radius for ex, ey in excluded_points)
+
+
+def find_known_button_in_xml(xml, sw=None, sh=None, excluded_points=()):
     """Search XML for a known close/skip resource-id, text, or content-desc.
 
     Returns (label, (cx, cy)) or None.
     """
+    def _valid_bounds(bounds):
+        l, t, r, b = bounds
+        if sw and sh and ((r - l) > sw * 0.45 or (b - t) > sh * 0.15):
+            return False
+        return not _is_excluded_point(_center(bounds), excluded_points)
+
     # Pass 1: explicit resource-id match (highest confidence)
     for attrs, bounds in _iter_xml_nodes(xml):
         rid = attrs.get("resource-id", "")
-        if rid and CLOSE_ID_PATTERNS.search(rid):
+        if rid and CLOSE_ID_PATTERNS.search(rid) and _valid_bounds(bounds):
             return f"id:{rid.split('/')[-1]}", _center(bounds)
 
     # Pass 2: exact text or content-desc match
     for attrs, bounds in _iter_xml_nodes(xml):
         for key in ("text", "content-desc"):
             val = attrs.get(key, "").strip()
-            if val and CLOSE_TEXT_PATTERNS.match(val):
+            if val and CLOSE_TEXT_PATTERNS.match(val) and _valid_bounds(bounds):
                 return f"{key}:{val}", _center(bounds)
 
     return None
 
 
-def find_close_button_in_xml(xml, sw, sh, include_top_left=False):
+def find_close_button_in_xml(xml, sw, sh, include_top_left=False, excluded_points=()):
     """Find a small corner button (X / >>) from a cached XML dump string.
 
     Uses screen-relative thresholds so it works on any resolution.
@@ -147,10 +167,20 @@ def find_close_button_in_xml(xml, sw, sh, include_top_left=False):
         "android.view.View",
     }
 
+    nodes = list(_iter_xml_nodes(xml))
+
+    # Collect bounds of privacy/COPPA/timer elements so wrapper Views over them are also ignored
+    ignored_bounds = [
+        bounds for attrs, bounds in nodes
+        if IGNORE_CORNER_PATTERNS.search(
+            f"{attrs.get('resource-id', '')} {attrs.get('text', '')} {attrs.get('content-desc', '')}"
+        )
+    ]
+
     right_candidates = []
     left_candidates = []
 
-    for attrs, bounds in _iter_xml_nodes(xml):
+    for attrs, bounds in nodes:
         if attrs.get("class") not in allowed_classes:
             continue
         l, t, r, b = bounds
@@ -161,8 +191,13 @@ def find_close_button_in_xml(xml, sw, sh, include_top_left=False):
         if t >= top_band or cy <= min_cy:
             continue
 
-        area = w * h
         cx = (l + r) // 2
+        if _is_excluded_point((cx, cy), excluded_points):
+            continue
+        if any(il <= cx <= ir and it <= cy <= ib for il, it, ir, ib in ignored_bounds):
+            continue
+
+        area = w * h
         if l >= right_zone:
             right_candidates.append((area, (cx, cy)))
         elif include_top_left and r <= left_zone:
@@ -187,7 +222,10 @@ def find_close_button(d, include_top_left=False):
 
 def _xml_fingerprint(xml):
     """Lightweight signature of the layout to detect whether the screen is static or changing."""
-    nodes = [f"{a.get('class','')}:{a.get('resource-id','')}:{b}" for a, b in _iter_xml_nodes(xml)]
+    nodes = [
+        f"{a.get('class','')}:{a.get('resource-id','')}:{a.get('text','')}:{b}"
+        for a, b in _iter_xml_nodes(xml)
+    ]
     return "|".join(nodes[:60])
 
 
@@ -324,11 +362,16 @@ class AdManager:
         last_fp = ""
         static_ticks = 0
         last_tap = None
-        same_tap_count = 0
+        tap_counts = {}
+        bad_taps = []
 
         while time.monotonic() < deadline:
             # 1. Escape external apps (Play Store, browser) first
             if _escape_external_app(self.d, self.package, trace=trace):
+                if last_tap:
+                    bad_taps.append(last_tap)
+                    record(f"Blacklisted tap {last_tap} (opened external app)")
+                    last_tap = None
                 if self.app_visible(self.d):
                     record("Host app visible after escaping external app")
                     return "dismissed"
@@ -365,24 +408,21 @@ class AdManager:
                 static_ticks += 1
             else:
                 static_ticks = 0
-                same_tap_count = 0
                 last_fp = fp
 
             # 5. Known close / skip button in XML (resource-id, text, content-desc)
-            known = find_known_button_in_xml(xml)
+            known = find_known_button_in_xml(xml, sw, sh, excluded_points=bad_taps)
             if known:
                 label, pos = known
-                # Avoid spamming the exact same unresponsive coordinate forever
-                if pos == last_tap and same_tap_count >= 3:
-                    record(f"Button {label} at {pos} unresponsive after {same_tap_count} taps -- skipping")
-                else:
-                    jclick(self.d, *pos)
-                    last_tap, same_tap_count = (
-                        (pos, same_tap_count + 1) if pos == last_tap else (pos, 1)
-                    )
-                    record(f"Tapped known button '{label}' at {pos}")
-                    sleep(1.5, 2.5)
-                    continue
+                count = tap_counts.get(pos, 0) + 1
+                tap_counts[pos] = count
+                if count >= 3:
+                    bad_taps.append(pos)
+                jclick(self.d, *pos)
+                last_tap = pos
+                record(f"Tapped known button '{label}' at {pos}")
+                sleep(1.5, 2.5)
+                continue
 
             # 6. If a video is actively playing and no skip button is visible yet, wait
             if VIDEO_ACTIVE_PATTERNS.search(xml) and static_ticks < 6:
@@ -392,13 +432,15 @@ class AdManager:
             # 7. Heuristic corner X / skip button (top-right first, then top-left after a few static ticks)
             if static_ticks >= 2:
                 corner_pos = find_close_button_in_xml(
-                    xml, sw, sh, include_top_left=(static_ticks >= 4)
+                    xml, sw, sh, include_top_left=(static_ticks >= 4), excluded_points=bad_taps
                 )
-                if corner_pos and not (corner_pos == last_tap and same_tap_count >= 3):
+                if corner_pos:
+                    count = tap_counts.get(corner_pos, 0) + 1
+                    tap_counts[corner_pos] = count
+                    if count >= 3:
+                        bad_taps.append(corner_pos)
                     jclick(self.d, *corner_pos)
-                    last_tap, same_tap_count = (
-                        (corner_pos, same_tap_count + 1) if corner_pos == last_tap else (corner_pos, 1)
-                    )
+                    last_tap = corner_pos
                     record(f"Tapped corner close candidate at {corner_pos} (static_ticks={static_ticks})")
                     sleep(1.5, 2.5)
                     continue
@@ -410,6 +452,7 @@ class AdManager:
                     cx, cy = _center(tuple(int(x) for x in gp.groups()))
                     pos = (cx, max(cy, int(sh * 0.04)))
                     jclick(self.d, *pos, jitter=5)
+                    last_tap = None
                     record(f"Tapped 'Google Play' at {pos} to advance stuck ad")
                     sleep(3, 5)
                     _escape_external_app(self.d, self.package, trace=trace)
@@ -425,15 +468,16 @@ class AdManager:
             elif static_ticks == 8:
                 pos = (int(sw * 0.93), int(sh * 0.055))
                 jclick(self.d, *pos)
+                last_tap = pos
                 record(f"Screen static -- blind tap top-right at {pos}")
                 sleep(1.5)
                 continue
             elif static_ticks >= 10:
                 pos = (int(sw * 0.07), int(sh * 0.055))
                 jclick(self.d, *pos)
+                last_tap = pos
                 record(f"Screen static -- blind tap top-left at {pos}")
                 static_ticks = 3  # reset escalation cycle
-                same_tap_count = 0
                 sleep(1.5)
                 continue
 
