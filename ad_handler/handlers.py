@@ -460,20 +460,27 @@ class AdManager:
                     continue
 
             # 9. Escalation when stuck on a static screen with no detectable buttons
-            if static_ticks == 6:
+            if static_ticks == 5 and "m-playable-skip-page" in xml:
+                pos = (int(sw * 0.917), int(sh * 0.041))
+                jclick(self.d, *pos)
+                last_tap = pos
+                record(f"Mintegral skip-page visible -- blind tap top-right at {pos}")
+                sleep(1.5, 2.5)
+                continue
+            elif static_ticks == 6:
                 record("Screen static for ~9s -- trying Android Back button")
                 self.d.press("back")
                 sleep(1.5)
                 continue
             elif static_ticks == 8:
-                pos = (int(sw * 0.93), int(sh * 0.055))
+                pos = (int(sw * 0.92), int(sh * 0.045))
                 jclick(self.d, *pos)
                 last_tap = pos
                 record(f"Screen static -- blind tap top-right at {pos}")
                 sleep(1.5)
                 continue
             elif static_ticks >= 10:
-                pos = (int(sw * 0.07), int(sh * 0.055))
+                pos = (int(sw * 0.07), int(sh * 0.045))
                 jclick(self.d, *pos)
                 last_tap = pos
                 record(f"Screen static -- blind tap top-left at {pos}")
