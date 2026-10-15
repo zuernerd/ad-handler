@@ -62,7 +62,7 @@ CLOSE_ID_PATTERNS = re.compile(
     r"mbridge_iv_close|m-playable-close|m-playable-skip|m-playable-skip-page|"
     r"ia_clickable_close_button|skip_container|"
     r"ecCloseBtn|android-store-view-close|"
-    r"skipButton|next-button|last-chance-endcard-next-button|"
+    r"skipButton|next-button|last-chance-endcard-next-button|close-or-skip-button|"
     r"base-corner-top-right|close_button|close-button|btn_close|btn_skip|"
     r"ad_close|iv_close|closeBtn"
     r")",
@@ -93,6 +93,8 @@ def _iter_xml_nodes(xml):
         if r <= l or b <= t:
             continue
         attrs = dict(_ATTR_RE.findall(raw))
+        if attrs.get("package") == "com.android.systemui":
+            continue
         yield attrs, (l, t, r, b)
 
 
@@ -195,21 +197,24 @@ def _xml_fingerprint(xml):
 
 def _escape_external_app(d, app_package=None, trace=None):
     """If an ad opened an external app (Play Store, browser, etc.), press back."""
-    try:
-        current = d.app_current().get("package", "")
-    except Exception:
-        return False
-    if not current or current == "com.android.systemui":
-        return False
-    if app_package and current == app_package:
-        return False
-    msg = f"External app ({current}) -- pressing back"
-    log.info(msg)
-    if trace is not None:
-        trace.append(msg)
-    d.press("back")
-    sleep(1)
-    return True
+    escaped = False
+    for _ in range(3):
+        try:
+            current = d.app_current().get("package", "")
+        except Exception:
+            break
+        if not current or current == "com.android.systemui":
+            break
+        if app_package and current == app_package:
+            break
+        msg = f"External app ({current}) -- pressing back"
+        log.info(msg)
+        if trace is not None:
+            trace.append(msg)
+        d.press("back")
+        escaped = True
+        sleep(1)
+    return escaped
 
 
 def _dismiss_notification_shade(d, xml="", trace=None):
@@ -360,6 +365,7 @@ class AdManager:
                 static_ticks += 1
             else:
                 static_ticks = 0
+                same_tap_count = 0
                 last_fp = fp
 
             # 5. Known close / skip button in XML (resource-id, text, content-desc)
@@ -401,8 +407,9 @@ class AdManager:
             if static_ticks >= 5 and 'text="Google Play"' in xml:
                 gp = re.search(r'text="Google Play"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
                 if gp:
-                    pos = _center(tuple(int(x) for x in gp.groups()))
-                    jclick(self.d, *pos)
+                    cx, cy = _center(tuple(int(x) for x in gp.groups()))
+                    pos = (cx, max(cy, int(sh * 0.04)))
+                    jclick(self.d, *pos, jitter=5)
                     record(f"Tapped 'Google Play' at {pos} to advance stuck ad")
                     sleep(3, 5)
                     _escape_external_app(self.d, self.package, trace=trace)
@@ -426,6 +433,7 @@ class AdManager:
                 jclick(self.d, *pos)
                 record(f"Screen static -- blind tap top-left at {pos}")
                 static_ticks = 3  # reset escalation cycle
+                same_tap_count = 0
                 sleep(1.5)
                 continue
 
