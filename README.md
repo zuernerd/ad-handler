@@ -4,6 +4,14 @@ Dismisses interstitial and rewarded video ads on Android apps via [uiautomator2]
 
 **Project status:** This is a framework for building your own handlers, not a 100% plug-and-play solution. Much of the code is AI-generated, I never intended a 100% success rate, and ad networks are constantly changing their layouts, so expect to extend the patterns yourself.
 
+## Demo
+
+https://github.com/user-attachments/assets/a44747c0-4a5e-45fb-b346-7db3489ca6bd
+
+[Download the demo MP4](docs/ad-handler-demo.mp4)
+
+> **Demo note:** The ad shown is a simulated demo ad based on the behavior of real ads. Real ads are not shown in this demo.
+
 ## Requirements
 
 - Python 3.8+
