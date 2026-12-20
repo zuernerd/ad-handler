@@ -2,7 +2,7 @@
 
 Dismisses interstitial and rewarded video ads on Android apps via [uiautomator2](https://github.com/openatx/uiautomator2). It uses a reactive single-XML-dump loop per tick with screen-relative coordinates to handle multi-phase video/playable/end-card ads across ad networks without sequential ADB polling.
 
-**Project status:** This is a framework for building your own handlers, not a 100% plug-and-play solution. Much of the code is AI-generated, I never intended a 100% success rate (that would be easily flagged by ad networks anyway), and ad networks are constantly changing their layouts — expect to extend the patterns yourself.
+**Project status:** This is a framework for building your own handlers, not a 100% plug-and-play solution. Much of the code is AI-generated, I never intended a 100% success rate, and ad networks are constantly changing their layouts, so expect to extend the patterns yourself.
 
 ## Requirements
 
@@ -51,15 +51,15 @@ See [`examples/basic_usage.py`](examples/basic_usage.py) for a runnable polling 
 
 ### AdManager parameters
 
-- **`device`** — uiautomator2 device object from `u2.connect()`
-- **`package`** — your app's package name (e.g. `"com.myapp"`). Used to detect when an ad has opened an external app (Play Store, browser, etc.) so the manager knows to press back.
-- **`app_visible`** — a callable `(d) -> bool` that returns `True` when your app is on screen and no ad is showing. This is how the manager knows a dismissal succeeded. It is called several times per tick, so keep it fast:
+- **`device`**: uiautomator2 device object from `u2.connect()`
+- **`package`**: your app's package name (e.g. `"com.myapp"`). Used to detect when an ad has opened an external app (Play Store, browser, etc.) so the manager knows to press back.
+- **`app_visible`**: a callable `(d) -> bool` that returns `True` when your app is on screen and no ad is showing. This is how the manager knows a dismissal succeeded. It is called several times per tick, so keep it fast:
   ```python
   app_visible=lambda d: d(resourceId="com.myapp:id/main_view").exists()
   ```
   Note that `has_ad()` is just `not app_visible(d)`. If your predicate only matches one screen, other in-app screens (loading screens, settings, etc.) will be treated as ads. Broaden the predicate if that causes false positives.
-- **`handlers`** — optional list of custom `AdHandler` instances checked before the built-in reactive rules.
-- **`snapshot_dir`** — directory where failed ad dismissals automatically save `ad_timeout_<timestamp>.xml` and `ad_timeout_<timestamp>.log` files for debugging new or changed ads (defaults to `"ad_snapshots"`, set to `None` to disable).
+- **`handlers`**: optional list of custom `AdHandler` instances checked before the built-in reactive rules.
+- **`snapshot_dir`**: directory where failed ad dismissals automatically save `ad_timeout_<timestamp>.xml` and `ad_timeout_<timestamp>.log` files for debugging new or changed ads (defaults to `"ad_snapshots"`, set to `None` to disable).
 
 ## How it adapts to unknown or changed ads
 
@@ -103,8 +103,8 @@ mgr.register(MyNetworkHandler())
 ```python
 from ad_handler import sleep, jclick, find_close_button
 
-sleep(2)          # interruptible sleep — Ctrl+C works
-sleep(1, 3)       # random between 1–3s
+sleep(2)          # interruptible sleep; Ctrl+C works
+sleep(1, 3)       # random between 1-3s
 
 jclick(d, x, y)             # tap with ±8px jitter
 jclick(d, x, y, hold=0.1)   # hold tap for ~0.1s
