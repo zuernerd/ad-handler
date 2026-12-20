@@ -7,6 +7,7 @@ If an ad fails to dismiss, saves the XML dump and attempt log to disk for easy d
 
 from datetime import datetime
 from pathlib import Path
+from typing import Optional
 import logging
 import random
 import re
@@ -516,7 +517,7 @@ def _confirm_adid_reset(d) -> bool:
     return False
 
 
-def reset_ad_id(d) -> str | None:
+def reset_ad_id(d) -> Optional[str]:
     """Reset the Google Advertising ID and force GMS to generate a new one.
 
     Returns the new GAID (or None if reset failed).
